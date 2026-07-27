@@ -1,0 +1,35 @@
+# Internal analysis and local tooling
+/example/
+/plan/
+/tools/
+/.obsidian/
+
+# Assessment material delivered separately
+/requirement/*
+!/requirement/README.md
+
+# Build outputs
+/build/
+/Debug/
+/Release/
+*.o
+*.obj
+*.elf
+*.hex
+*.bin
+*.map
+*.d
+
+# IDE and operating-system files
+.vscode/
+.idea/
+*.launch
+*.code-workspace
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.bak
+*~
+
