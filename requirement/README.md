@@ -1,60 +1,58 @@
-# Requirement Summary
+# Tóm tắt requirement
 
-This file preserves the technical scope used to implement the source code. The
-original assessment PDF and the written interview answers are intentionally
-excluded from this repository and are delivered separately by email.
+File này lưu lại phạm vi kỹ thuật được dùng để triển khai source code. PDF đề
+bài gốc và phần trả lời phỏng vấn không được đưa lên repository; chúng được gửi
+riêng qua email.
 
-## Product context
+## Bối cảnh sản phẩm
 
-The exercise represents the peripheral layer of an STM32-based three-phase
-motor inverter. TIM1 generates the gate timing, a hardware Break input protects
-the power stage, and two ADCs acquire phase-current feedback at a timer-defined
-sampling point.
+Đề bài mô phỏng peripheral layer của bộ inverter ba pha sử dụng STM32. TIM1 tạo
+timing điều khiển gate, ngõ vào Break phần cứng bảo vệ power stage và hai ADC
+lấy mẫu dòng điện pha tại thời điểm do timer xác định.
 
-## Required source tasks
+## Các yêu cầu đối với source
 
-- Configure TIM1 to generate 20 kHz center-aligned PWM.
-- Generate three high-side PWM outputs and their three complementary outputs.
-- Insert 1.2 microseconds of dead-time between complementary transitions.
-- Use TIM1 BKIN as the hardware over-current shutdown path.
-- Generate a Bottom Peak synchronization marker through TIM1 TRGO2.
-- Trigger ADC1 and ADC2 injected conversions from TIM1 TRGO2 and reconstruct
-  the third phase current from:
+- Cấu hình TIM1 tạo Center-aligned PWM 20 kHz.
+- Tạo ba high-side PWM và ba Complementary PWM tương ứng.
+- Chèn dead-time 1,2 microsecond giữa hai lần chuyển trạng thái Complementary.
+- Dùng TIM1 BKIN làm đường tắt phần cứng khi xảy ra over-current.
+- Tạo marker đồng bộ tại Bottom Peak thông qua TIM1 TRGO2.
+- Dùng TIM1 TRGO2 kích hoạt ADC1 và ADC2 Injected conversion, sau đó tính dòng
+  điện pha thứ ba theo công thức:
 
 ```text
 I_C = -(I_A + I_B)
 ```
 
-## Fixed implementation model
+## Mô hình triển khai cố định
 
-- MCU model: STM32G474.
-- Register access: CMSIS direct register.
-- TIM1 clock working assumption: 170 MHz.
+- MCU được dùng làm mô hình: STM32G474.
+- Cách truy cập register: CMSIS direct register.
+- Working assumption của TIM1 clock: 170 MHz.
 - TIM1 prescaler: `PSC = 0`.
-- TIM1 auto-reload value: `ARR = 4250`.
-- Initial phase compare values: `CCR1 = CCR2 = CCR3 = 2125`.
-- Dead-time code: `DTG = 0xA6`.
+- Giá trị auto-reload của TIM1: `ARR = 4250`.
+- Giá trị compare ban đầu: `CCR1 = CCR2 = CCR3 = 2125`.
+- Mã dead-time: `DTG = 0xA6`.
 - Break automatic output enable: `AOE = 0`.
-- ADC illustration: ADC1 channel 1 measures raw phase A and ADC2 channel 2
-  measures raw phase B.
+- Minh họa ADC cố định: ADC1 channel 1 đo raw Phase A và ADC2 channel 2 đo raw
+  Phase B.
 
-## Assumptions and hardware dependencies
+## Assumption và dependency phần cứng
 
-The source intentionally labels values that cannot be confirmed without the
-target schematic and board:
+Source chủ động đánh dấu những giá trị chưa thể xác nhận khi chưa có schematic
+và board mục tiêu:
 
-- Comparator fault polarity is assumed active-high.
-- Gate-driver inputs are assumed active-high.
-- ADC12 clock is modeled as 42.5 MHz.
-- ADC sample time is modeled as 12.5 cycles.
-- TIM1 channel 4 in PWM Mode 2 with `CCR4 = 0` is used as the fixed Bottom Peak
-  marker for this exercise.
-- GPIO mappings, analog settling, current-sense offset/gain, safe output state
-  and Break latency require board-level verification.
+- Cực tính fault của comparator được giả định là active-high.
+- Input của gate driver được giả định là active-high.
+- ADC12 clock được mô hình hóa ở 42,5 MHz.
+- ADC sample time được mô hình hóa là 12,5 cycles.
+- TIM1 channel 4, PWM Mode 2 và `CCR4 = 0` được dùng làm Bottom Peak marker cố
+  định cho bài thử này.
+- GPIO mapping, analog settling, current-sense offset/gain, safe output state
+  và Break latency cần được kiểm tra ở mức board.
 
-## Verification boundary
+## Giới hạn kiểm chứng
 
-The source has passed compile-only checking with warnings treated as errors.
-It has not been executed on a board, observed with an oscilloscope or validated
-against a production inverter.
-
+Source đã vượt qua compile-only check với toàn bộ warning được xem là error.
+Source chưa được chạy trên board, quan sát bằng oscilloscope hoặc kiểm chứng với
+inverter thực tế.
