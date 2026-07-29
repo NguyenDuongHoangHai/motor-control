@@ -1,6 +1,6 @@
-[submodule "Drivers/CMSIS/Core/ARM/CMSIS_5"]
-	path = Drivers/CMSIS/Core/ARM/CMSIS_5
+[submodule "Firmware/Vendor/CMSIS/Core/ARM/CMSIS_5"]
+	path = Firmware/Vendor/CMSIS/Core/ARM/CMSIS_5
 	url = https://github.com/ARM-software/CMSIS_5.git
-[submodule "Drivers/CMSIS/Device/ST/STM32G4xx"]
-	path = Drivers/CMSIS/Device/ST/STM32G4xx
+[submodule "Firmware/Vendor/CMSIS/Device/ST/STM32G4xx"]
+	path = Firmware/Vendor/CMSIS/Device/ST/STM32G4xx
 	url = https://github.com/STMicroelectronics/cmsis-device-g4.git

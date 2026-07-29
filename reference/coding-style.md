@@ -1,17 +1,18 @@
 # Coding Style
 
-## 1. Phạm vi
+## 1. Scope
 
 Project sử dụng coding rule mức nhẹ. Mục tiêu là code C dễ đọc, dễ kiểm soát và
 phù hợp firmware STM32; chưa áp dụng một profile MISRA hoặc CERT đầy đủ.
 
-## 2. Ngôn ngữ và format
+## 2. Language and Formatting
 
 - Chỉ sử dụng C.
-- Sử dụng formatter của STM32CubeIDE.
 - Không áp dụng Linux coding style hoặc Linux kernel convention.
-- Khi formatter profile của project chưa được lưu, giữ style nhất quán với file
-  đang chỉnh sửa và không format lại phần không liên quan.
+- Project chưa lưu formatter profile trong version control. Giữ style nhất quán
+  với file đang chỉnh sửa và không format lại phần không liên quan.
+- Chỉ áp dụng formatter tự động khi profile tương ứng đã được project phê duyệt
+  và lưu cùng source.
 
 ## 3. Naming
 
@@ -29,15 +30,33 @@ thực tế và dễ hiểu tại nơi gọi.
 - Tên có thể khác nhau giữa các module nếu điều đó làm chức năng rõ hơn, nhưng
   phải nhất quán trong cùng một module.
 
-## 4. Tổ chức source
+## 4. Source Organization
 
+- Source project sở hữu đặt trong `Firmware/Inc` và `Firmware/Src`; vendor source
+  chỉ nằm trong `Firmware/Vendor`.
 - `main.c` chỉ thực hiện system initialization, gọi module initialization và
   điều phối main loop.
 - Chi tiết cấu hình hoặc xử lý của một chức năng nằm trong module tương ứng.
 - Không đưa toàn bộ implementation vào `main.c` chỉ vì project là bản thử.
 - Không tạo abstraction hoặc layer chưa có nhu cầu thực tế.
+- Type hoặc helper chỉ dùng trong một `.c` phải giữ private; helper ưu tiên
+  `static`.
+- Chỉ tạo public header khi có contract thực sự giữa nhiều translation unit.
+- Không tạo module mới chỉ để chứa một struct, constant hoặc một helper chưa có
+  caller độc lập.
 
-## 5. Comment
+Boundary hiện tại:
+
+- `platform` sở hữu clock, GPIO và timing instrumentation.
+- `tim1_pwm` sở hữu TIM1 register và output lifecycle.
+- `adc_current` sở hữu ADC1/ADC2 register và raw sample.
+- `foc_current_loop` sở hữu control math; không ghi TIM1/ADC register.
+- `motor_control_app` sở hữu lifecycle, ISR orchestration và sampling policy.
+
+Fast ISR không được cấp phát động, chờ blocking, ghi log nặng hoặc gọi API có
+execution time không xác định.
+
+## 5. Comments
 
 Mặc định ưu tiên tên rõ nghĩa thay cho comment.
 
@@ -51,7 +70,7 @@ Chỉ viết comment khi cần giải thích:
 
 Không viết comment chỉ để lặp lại điều code đang thể hiện.
 
-## 6. Open-source và vendor source
+## 6. Open-source and Vendor Source
 
 - Chỉ đưa vào repository những file thực sự cần.
 - File open-source hoặc vendor source được chọn phải giữ nguyên nội dung,

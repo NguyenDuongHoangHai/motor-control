@@ -1,15 +1,16 @@
 # Internal analysis and local tooling
 /example/
 /plan/
-/tools/
+/Firmware/Support/Toolchain/
 /.obsidian/
 
 # Assessment material delivered separately
 /requirement/*
 !/requirement/README.md
+!/requirement/ANSWERS.md
 
 # Build outputs
-/build/
+/Firmware/Build/
 /Debug/
 /Release/
 *.o
@@ -32,4 +33,3 @@ Thumbs.db
 *.tmp
 *.bak
 *~
-

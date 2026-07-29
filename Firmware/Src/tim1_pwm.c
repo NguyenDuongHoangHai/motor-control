@@ -27,13 +27,14 @@
       TIM1_PWM_DEAD_TIME_RANGE_2_VALUE) * \
      TIM1_PWM_DEAD_TIME_RANGE_2_MULTIPLIER)
 
-#define TIM1_PWM_OUTPUT_COMPARE_MODE_2 (7UL)
+#define TIM1_PWM_POWER_OUTPUT_COMPARE_MODE_1 (6UL)
+#define TIM1_PWM_BOTTOM_PEAK_OUTPUT_COMPARE_MODE_2 (7UL)
 #define TIM1_PWM_BOTTOM_PEAK_COMPARE_TICKS (0UL)
 #define TIM1_PWM_TRGO2_OC4REF \
     (TIM_CR2_MMS2_2 | TIM_CR2_MMS2_1 | TIM_CR2_MMS2_0)
 
 /*
- * ASSUMPTION: Comparator đưa mức HIGH khi phát hiện over-current fault.
+ * ASSUMPTION HW-01: Comparator đưa mức HIGH khi phát hiện over-current fault.
  * BKIN không dùng digital filter để ưu tiên đường shutdown hardware ngắn nhất.
  * Cực tính comparator và safe output state phải được kiểm tra lại với schematic.
  */
@@ -97,34 +98,47 @@ static void tim1_pwm_configure_time_base(void)
     TIM1->RCR = 0UL;
 }
 
-static void tim1_pwm_configure_output_compare(void)
+static void tim1_pwm_configure_power_pwm_channels(void)
 {
     /*
-     * CH1/CH2/CH3 là ba high-side PWM; CH1N/CH2N/CH3N là Complementary PWM.
-     * PWM Mode 2 và CCxP/CCxNP mặc định active-high khớp input gate driver giả định.
+     * Khối power PWM: CH1/CH2/CH3 dùng PWM Mode 1 theo yêu cầu REQ 1;
+     * CH1N/CH2N/CH3N là các output Complementary được chèn dead-time bởi BDTR.
+     * Với OCxP/OCxNP mặc định, compare lớn hơn tạo khoảng OCxREF active dài hơn.
+     * Trạng thái MOSFET vật lý vẫn phụ thuộc polarity và mapping của gate driver.
      * CCR1-CCR3 có preload nên duty cycle chỉ đổi ở Update Event, không giữa period.
      */
     TIM1->CCMR1 =
         TIM_CCMR1_OC1PE |
-        (TIM1_PWM_OUTPUT_COMPARE_MODE_2 << TIM_CCMR1_OC1M_Pos) |
+        (TIM1_PWM_POWER_OUTPUT_COMPARE_MODE_1 << TIM_CCMR1_OC1M_Pos) |
         TIM_CCMR1_OC2PE |
-        (TIM1_PWM_OUTPUT_COMPARE_MODE_2 << TIM_CCMR1_OC2M_Pos);
+        (TIM1_PWM_POWER_OUTPUT_COMPARE_MODE_1 << TIM_CCMR1_OC2M_Pos);
 
     TIM1->CCMR2 =
         TIM_CCMR2_OC3PE |
-        (TIM1_PWM_OUTPUT_COMPARE_MODE_2 << TIM_CCMR2_OC3M_Pos) |
-        TIM_CCMR2_OC4PE |
-        (TIM1_PWM_OUTPUT_COMPARE_MODE_2 << TIM_CCMR2_OC4M_Pos);
+        (TIM1_PWM_POWER_OUTPUT_COMPARE_MODE_1 << TIM_CCMR2_OC3M_Pos);
 
     TIM1->CCR1 = TIM1_PWM_INITIAL_COMPARE_TICKS;
     TIM1->CCR2 = TIM1_PWM_INITIAL_COMPARE_TICKS;
     TIM1->CCR3 = TIM1_PWM_INITIAL_COMPARE_TICKS;
-    TIM1->CCR4 = TIM1_PWM_BOTTOM_PEAK_COMPARE_TICKS;
 
     /* Default CCxP/CCxNP polarity is active-high for both gate-driver inputs. */
     TIM1->CCER = TIM_CCER_CC1E | TIM_CCER_CC1NE |
                  TIM_CCER_CC2E | TIM_CCER_CC2NE |
                  TIM_CCER_CC3E | TIM_CCER_CC3NE;
+}
+
+static void tim1_pwm_configure_bottom_peak_marker_channel(void)
+{
+    /*
+     * Khối sampling marker: CH4 dùng PWM Mode 2 với CCR4 = 0 và không xuất GPIO.
+     * CH4 độc lập với CH1-CH3; mode của marker không thay đổi mode power PWM.
+     * ASSUMPTION: OC4REF tạo cạnh lên tại Bottom Peak để route sang TIM1_TRGO2.
+     */
+    TIM1->CCMR2 |=
+        TIM_CCMR2_OC4PE |
+        (TIM1_PWM_BOTTOM_PEAK_OUTPUT_COMPARE_MODE_2 <<
+         TIM_CCMR2_OC4M_Pos);
+    TIM1->CCR4 = TIM1_PWM_BOTTOM_PEAK_COMPARE_TICKS;
 }
 
 static void tim1_pwm_configure_dead_time(void)
@@ -172,6 +186,11 @@ static bool tim1_pwm_compare_ticks_are_valid(
            (compare_ticks->phase_c_compare_ticks <= TIM1_PWM_PERIOD_TICKS);
 }
 
+static uint16_t tim1_pwm_duty_to_compare_ticks(float duty)
+{
+    return (uint16_t)(duty * (float)TIM1_PWM_PERIOD_TICKS);
+}
+
 void tim1_pwm_init(void)
 {
     tim1_pwm_enable_and_reset_peripheral();
@@ -184,7 +203,8 @@ void tim1_pwm_init(void)
     TIM1->BDTR = 0UL;
 
     tim1_pwm_configure_time_base();
-    tim1_pwm_configure_output_compare();
+    tim1_pwm_configure_power_pwm_channels();
+    tim1_pwm_configure_bottom_peak_marker_channel();
     tim1_pwm_configure_dead_time();
     tim1_pwm_configure_break_input();
 
@@ -226,6 +246,38 @@ bool tim1_pwm_set_compare_ticks(
     TIM1->CR1 = control_register_1;
 
     return true;
+}
+
+bool tim1_pwm_set_duty_cycle(const motor_control_duty_cycle_t *duty_cycle)
+{
+    tim1_pwm_compare_ticks_t compare_ticks;
+
+    if ((duty_cycle == NULL) || (duty_cycle->phase_a < 0.0f) ||
+        (duty_cycle->phase_a > 1.0f) || (duty_cycle->phase_b < 0.0f) ||
+        (duty_cycle->phase_b > 1.0f) || (duty_cycle->phase_c < 0.0f) ||
+        (duty_cycle->phase_c > 1.0f))
+    {
+        return false;
+    }
+
+    compare_ticks.phase_a_compare_ticks =
+        tim1_pwm_duty_to_compare_ticks(duty_cycle->phase_a);
+    compare_ticks.phase_b_compare_ticks =
+        tim1_pwm_duty_to_compare_ticks(duty_cycle->phase_b);
+    compare_ticks.phase_c_compare_ticks =
+        tim1_pwm_duty_to_compare_ticks(duty_cycle->phase_c);
+
+    return tim1_pwm_set_compare_ticks(&compare_ticks);
+}
+
+uint16_t tim1_pwm_get_period_ticks(void)
+{
+    return (uint16_t)TIM1_PWM_PERIOD_TICKS;
+}
+
+bool tim1_pwm_fault_is_active(void)
+{
+    return ((TIM1->SR & TIM_SR_BIF) != 0UL) || ((TIM1->BDTR & TIM_BDTR_MOE) == 0UL);
 }
 
 void tim1_pwm_start(void)

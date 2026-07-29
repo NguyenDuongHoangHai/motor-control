@@ -1,8 +1,9 @@
 # Tóm tắt requirement
 
 File này lưu lại phạm vi kỹ thuật được dùng để triển khai source code. PDF đề
-bài gốc và phần trả lời phỏng vấn không được đưa lên repository; chúng được gửi
-riêng qua email.
+bài gốc cùng hai file trả lời làm việc `AWS.md` và `AWS2.md` không được đưa lên
+repository; chúng được gửi riêng qua email. Bản trả lời đã tổng hợp để đọc trên
+GitHub được lưu tại [`ANSWERS.md`](ANSWERS.md).
 
 ## Bối cảnh sản phẩm
 

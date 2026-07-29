@@ -1,8 +1,10 @@
-#ifndef TIM1_PWM_H
-#define TIM1_PWM_H
+#ifndef FIRMWARE_TIM1_PWM_H
+#define FIRMWARE_TIM1_PWM_H
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "motor_control_types.h"
 
 typedef struct
 {
@@ -20,11 +22,22 @@ void tim1_pwm_init(void);
 
 /*
  * Ghi ba giá trị CCR preload cho duty cycle của ba phase.
- * PWM Mode 2 làm compare nhỏ hơn tạo high-side ON interval dài hơn.
+ * CH1-CH3 dùng PWM Mode 1 theo REQ 1: compare lớn hơn tạo khoảng OCxREF
+ * active dài hơn trước khi xét output polarity, dead-time và gate-driver mapping.
  * Giá trị chỉ được transfer đồng thời tại Update Event kế tiếp.
  */
 bool tim1_pwm_set_compare_ticks(
     const tim1_pwm_compare_ticks_t *compare_ticks);
+
+/*
+ * Nhận DutyA/B/C từ SVPWM trong miền 0.0 đến 1.0 rồi đổi sang CCR1/2/3.
+ * Duty là project convention của power-stage reference, không tự khẳng định chân CHx
+ * là high-side hay low-side khi chưa có schematic/gate-driver mapping.
+ */
+bool tim1_pwm_set_duty_cycle(const motor_control_duty_cycle_t *duty_cycle);
+
+uint16_t tim1_pwm_get_period_ticks(void);
+bool tim1_pwm_fault_is_active(void);
 
 /*
  * Bật counter trước, sau đó mới bật MOE để sáu Complementary PWM xuất ra cuối.

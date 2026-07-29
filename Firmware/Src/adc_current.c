@@ -5,7 +5,7 @@
 #include "stm32g474xx.h"
 
 /*
- * ASSUMPTION: System clock là 170 MHz như working model của TIM1.
+ * ASSUMPTION ADC-01: System clock là 170 MHz như working model của TIM1.
  * ADC12 chọn SYSCLK rồi asynchronous prescaler /4, tạo fADC = 42.5 MHz.
  * Giá trị này phải được check lại khi clock tree hoặc datasheet limit của board thật thay đổi.
  */
@@ -26,6 +26,7 @@
 #define ADC_CURRENT_SAMPLE_TIME_12_CYCLES_5 (2UL)
 #define ADC_CURRENT_PHASE_A_CHANNEL (1UL)
 #define ADC_CURRENT_PHASE_B_CHANNEL (2UL)
+#define ADC_CURRENT_PHASE_C_CHANNEL (3UL)
 #define ADC_CURRENT_INJECTED_TRIGGER_TIM1_TRGO2 (ADC_JSQR_JEXTSEL_3)
 #define ADC_CURRENT_INJECTED_TRIGGER_RISING_EDGE (ADC_JSQR_JEXTEN_0)
 
@@ -139,6 +140,21 @@ static void adc_current_arm_injected_conversion(ADC_TypeDef *adc,
     adc->CR |= ADC_CR_JADSTART;
 }
 
+static uint32_t adc_current_phase_to_channel(motor_control_phase_t phase)
+{
+    switch (phase)
+    {
+        case MOTOR_CONTROL_PHASE_A:
+            return ADC_CURRENT_PHASE_A_CHANNEL;
+        case MOTOR_CONTROL_PHASE_B:
+            return ADC_CURRENT_PHASE_B_CHANNEL;
+        case MOTOR_CONTROL_PHASE_C:
+            return ADC_CURRENT_PHASE_C_CHANNEL;
+        default:
+            return 0UL;
+    }
+}
+
 void adc_current_init(void)
 {
     adc_current_enable_and_reset_peripheral();
@@ -150,21 +166,68 @@ void adc_current_init(void)
     adc_current_configure_injected_channel(ADC1,
                                            ADC_CURRENT_PHASE_A_CHANNEL,
                                            ADC_CURRENT_SAMPLE_TIME_12_CYCLES_5);
+    adc_current_configure_injected_channel(ADC1,
+                                           ADC_CURRENT_PHASE_B_CHANNEL,
+                                           ADC_CURRENT_SAMPLE_TIME_12_CYCLES_5);
+    adc_current_configure_injected_channel(ADC1,
+                                           ADC_CURRENT_PHASE_C_CHANNEL,
+                                           ADC_CURRENT_SAMPLE_TIME_12_CYCLES_5);
     adc_current_configure_injected_channel(ADC2,
                                            ADC_CURRENT_PHASE_B_CHANNEL,
+                                           ADC_CURRENT_SAMPLE_TIME_12_CYCLES_5);
+    adc_current_configure_injected_channel(ADC2,
+                                           ADC_CURRENT_PHASE_A_CHANNEL,
+                                           ADC_CURRENT_SAMPLE_TIME_12_CYCLES_5);
+    adc_current_configure_injected_channel(ADC2,
+                                           ADC_CURRENT_PHASE_C_CHANNEL,
                                            ADC_CURRENT_SAMPLE_TIME_12_CYCLES_5);
 
     adc_current_enable_injected_conversion(ADC1);
     adc_current_enable_injected_conversion(ADC2);
     adc_current_arm_injected_conversion(ADC1, ADC_CURRENT_PHASE_A_CHANNEL);
     adc_current_arm_injected_conversion(ADC2, ADC_CURRENT_PHASE_B_CHANNEL);
+
+    ADC1->IER |= ADC_IER_JEOSIE;
+    ADC2->IER |= ADC_IER_JEOSIE;
+}
+
+void adc_current_enable_jeos_interrupt(void)
+{
+    NVIC_SetPriority(ADC1_2_IRQn, 0UL);
+    NVIC_EnableIRQ(ADC1_2_IRQn);
+}
+
+bool adc_current_jeos_is_ready(void)
+{
+    return ((ADC1->ISR & ADC_ISR_JEOS) != 0UL) &&
+           ((ADC2->ISR & ADC_ISR_JEOS) != 0UL);
+}
+
+bool adc_current_schedule_next_pair(motor_control_phase_t adc1_phase,
+                                    motor_control_phase_t adc2_phase)
+{
+    uint32_t adc1_channel = adc_current_phase_to_channel(adc1_phase);
+    uint32_t adc2_channel = adc_current_phase_to_channel(adc2_phase);
+
+    if ((adc1_channel == 0UL) || (adc2_channel == 0UL))
+    {
+        return false;
+    }
+
+    /* Hardware dependency: verify JSQR refresh timing and injected queue behavior on board. */
+    ADC1->JSQR = ADC_CURRENT_INJECTED_TRIGGER_TIM1_TRGO2 |
+                 ADC_CURRENT_INJECTED_TRIGGER_RISING_EDGE |
+                 (adc1_channel << ADC_JSQR_JSQ1_Pos);
+    ADC2->JSQR = ADC_CURRENT_INJECTED_TRIGGER_TIM1_TRGO2 |
+                 ADC_CURRENT_INJECTED_TRIGGER_RISING_EDGE |
+                 (adc2_channel << ADC_JSQR_JSQ1_Pos);
+
+    return true;
 }
 
 bool adc_current_read_raw_samples(adc_current_raw_samples_t *samples)
 {
-    if ((samples == NULL) ||
-        ((ADC1->ISR & ADC_ISR_JEOS) == 0UL) ||
-        ((ADC2->ISR & ADC_ISR_JEOS) == 0UL))
+    if ((samples == NULL) || !adc_current_jeos_is_ready())
     {
         return false;
     }

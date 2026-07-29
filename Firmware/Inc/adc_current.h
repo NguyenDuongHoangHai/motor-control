@@ -1,8 +1,10 @@
-#ifndef ADC_CURRENT_H
-#define ADC_CURRENT_H
+#ifndef FIRMWARE_ADC_CURRENT_H
+#define FIRMWARE_ADC_CURRENT_H
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "motor_control_types.h"
 
 typedef struct
 {
@@ -17,6 +19,18 @@ typedef struct
  * Thứ tự tích hợp: tim1_pwm_init() -> adc_current_init() -> tim1_pwm_start().
  */
 void adc_current_init(void);
+
+/* Enable ADC1_2 IRQ after application has installed its JEOS control-loop path. */
+void adc_current_enable_jeos_interrupt(void);
+bool adc_current_jeos_is_ready(void);
+
+/*
+ * Queue the two phase channels for the next injected conversion boundary.
+ * ASSUMPTION: JSQR may be refreshed after both JEOS flags are set without disturbing
+ * the next TIM1 trigger; the exact queue behavior must be checked on target hardware.
+ */
+bool adc_current_schedule_next_pair(motor_control_phase_t adc1_phase,
+                                    motor_control_phase_t adc2_phase);
 
 /*
  * Đọc hai raw result chỉ khi cả ADC1 và ADC2 đã hoàn thành Injected conversion.

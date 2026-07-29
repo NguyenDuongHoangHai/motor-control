@@ -1,12 +1,16 @@
 # Dự án Motor Control đang làm gì?
 
-## 1. Bắt đầu từ bài toán thật
+## I. Bối cảnh chung
+
+### A. Bài toán inverter và motor ba pha
 
 Đây là source firmware mức thanh ghi cho một bài phỏng vấn Motor Control. Bối
 cảnh là inverter ba pha điều khiển động cơ xe điện; phần code hiện tại không
 chạy board thật. Mục tiêu là đọc được source và giải thích được **vì sao từng
 peripheral tồn tại**, thay vì chỉ điền register để có một skeleton nhìn giống
 firmware.
+
+### B. Quan hệ giữa MCU, inverter, motor và feedback
 
 Khi hệ thống chạy thật, phần mềm điều khiển (ví dụ FOC) tính duty cycle mong
 muốn cho ba phase. TIM1 biến ba duty cycle đó thành sáu tín hiệu gate PWM; power
@@ -35,9 +39,19 @@ flowchart LR
 Sơ đồ trên chỉ mô tả quan hệ chức năng. Nó không thay cho schematic, pinout,
 gate-driver datasheet hoặc thông số motor.
 
-## 2. Nhìn dự án theo góc nhìn MCU
+### C. Chuỗi tác động và phản hồi của hệ thống
 
-### 2.1 TIM1 tạo sáu PWM từ ba duty cycle
+- Luồng điều khiển đi từ thuật toán đến duty, PWM, inverter rồi motor.
+- Luồng feedback đi từ dòng motor qua shunt, mạch đo và ADC về thuật toán.
+- Luồng protection đi từ fault phần cứng qua BKIN để tắt PWM mà không chờ CPU.
+
+Ba luồng cùng tồn tại nhưng có trách nhiệm khác nhau: control quyết định hành vi
+mong muốn, feedback cho biết kết quả thực tế, còn protection đưa hệ thống về
+trạng thái an toàn khi xuất hiện fault.
+
+## II. REQ1 - Nền peripheral PWM, ADC và bảo vệ
+
+### A. TIM1 tạo sáu PWM từ ba duty cycle
 
 TIM1 nhận ba compare value `CCR1`, `CCR2`, `CCR3` từ control algorithm và tạo
 ra sáu tín hiệu số PWM tương ứng. Mỗi compare value quyết định duty cycle của
@@ -56,7 +70,7 @@ Mỗi phase của inverter cần một high-side switch và một low-side switc
 Hai switch cùng một phase không được ON đồng thời. TIM1 chèn dead-time để có
 một khoảng cả hai cùng OFF khi chuyển trạng thái, giảm rủi ro shoot-through.
 
-### 2.2 Center-aligned PWM là bộ đếm đi lên rồi đi xuống
+### B. Center-aligned PWM và Bottom Peak
 
 TIM1 dùng Center-aligned PWM: `CNT` đếm từ `0` đến `ARR`, sau đó đếm ngược về
 `0`. Với working assumption `TIM1 = 170 MHz`, `PSC = 0`, `ARR = 4250`:
@@ -69,49 +83,48 @@ f_{PWM}=\frac{f_{TIM1}}{2\times(PSC+1)\times ARR}=20\,kHz
 mốc thời gian nội bộ của timer, được dùng để đồng bộ việc lấy mẫu ADC; nó không
 có nghĩa MCU tự biết dòng điện đã "an toàn" ở mọi board.
 
-### 2.3 Dead-time là một thời gian, còn DTG là cách ghi thời gian đó vào register
+### C. Dead-time
 
 `BDTR.DTG[7:0]` là trường mã hóa dead-time của STM32. Trong model hiện tại,
 `DTG = 0xA6` giải mã thành `204 × tDTS`; với `tDTS = 1 / 170 MHz`, kết quả là
 `1.2 us`. TIM1 tự chèn khoảng này vào giữa high-side và low-side Complementary
 PWM, không cần CPU chạy interrupt mỗi cạnh PWM.
 
-## 3. ADC feedback: MCU nhận lại điều gì?
+### D. ADC feedback và low-side 3-shunt
 
-Power stage có low-side 3-shunt. Trong source tối thiểu này, MCU chỉ dùng hai
-ADC cùng trigger:
-
-1. ADC1 đo sample thô của Phase A.
-2. ADC2 đo sample thô của Phase B.
-3. Control layer hiệu chỉnh offset/gain để biến chúng thành dòng có dấu `I_A`,
-   `I_B`.
-4. Phase C được tính, không phải đo ADC thứ ba:
+Power stage có low-side 3-shunt nhưng prototype dùng hai ADC cùng trigger trong
+mỗi chu kỳ. Application chọn hai phase có cửa sổ low-side phù hợp theo duty của
+chu kỳ trước, lập lịch channel cho ADC1/ADC2 và tính phase còn lại từ:
 
 \[
-I_C=-(I_A+I_B)
+I_A+I_B+I_C=0
 \]
 
-Điều quan trọng: `JDR1` là **ADC code**, chưa phải ampere. Muốn dùng cho FOC,
-code phía trên phải biết offset của mạch current-sense, gain amplifier và scale
-theo điện áp reference.
+Việc ước lượng cửa sổ low-side hiện là source-level policy dựa trên
+`1 - high_side_duty`. Đây là working assumption; thời điểm đo thực còn phụ
+thuộc dead-time, gate driver, blanking, op-amp settling và ADC acquisition.
+
+Điều quan trọng: `JDR1` là **ADC code**, chưa phải ampere. Trước khi dùng cho
+FOC, raw sample phải được hiệu chỉnh offset và scale theo gain của mạch đo dòng.
+Các constant hiện tại chỉ minh họa cho prototype, không phải calibration của
+board thật.
 
 ```mermaid
 sequenceDiagram
     participant T as TIM1
-    participant A1 as ADC1 Injected
-    participant A2 as ADC2 Injected
-    participant C as Control code
+    participant A as ADC1 + ADC2 Injected
+    participant App as Application
+    participant F as FOC
 
-    T->>T: CNT về Bottom Peak
-    T->>A1: TIM1_TRGO2, rising edge
-    T->>A2: TIM1_TRGO2, rising edge
-    A1-->>C: JDR1: raw Phase A
-    A2-->>C: JDR1: raw Phase B
-    C->>C: offset/gain correction
-    C->>C: I_C = -(I_A + I_B)
+    T->>A: Bottom Peak qua TIM1_TRGO2
+    A-->>App: Hai raw sample đã lập lịch
+    App->>App: Offset/scale và phục hồi phase thiếu
+    App->>F: Ia, Ib, Ic
+    F-->>App: DutyA, DutyB, DutyC
+    App->>A: Lập lịch hai phase cho chu kỳ kế tiếp
 ```
 
-## 4. BKIN: đường tắt bảo vệ không chờ CPU
+### E. BKIN - đường bảo vệ phần cứng
 
 Khi comparator phần cứng phát hiện fault, nó đi trực tiếp vào `TIM1_BKIN`.
 TIM1 tắt Main Output Enable (`MOE`) ở output stage. CPU có thể đọc và ghi log
@@ -121,65 +134,93 @@ fault sau đó, nhưng CPU không nằm trên đường shutdown chính.
 gọi `tim1_pwm_stop()` để clear cờ Break bằng software, rồi mới có thể gọi
 `tim1_pwm_start()` khi `BKIN` không còn active.
 
-## 5. Mapping requirement sang source
+## III. REQ2 - Vòng điều khiển dòng FOC
 
-| TODO requirement | Peripheral/register chính | Module owner |
-| --- | --- | --- |
-| 1. PSC, ARR, Center-aligned PWM | `TIM1.PSC`, `ARR`, `CR1.CMS` | `tim1_pwm` |
-| 2. Three complementary pairs | `CCMR1/2`, `CCER`, `CCR1..3` | `tim1_pwm` |
-| 3. Dead-time | `BDTR.DTG` | `tim1_pwm` |
-| 4. Hardware Break | `BDTR.BKE/BKP/BKF/AOE`, `SR.BIF` | `tim1_pwm` |
-| 5. Bottom Peak trigger | `CCR4`, `CR2.MMS2`, `TRGO2` | `tim1_pwm` |
-| 6. Injected ADC | `ADC1/ADC2`, `JSQR`, `JDR1` | `adc_current` |
+### A. Chuỗi điều khiển từ dòng đến duty
 
-Thứ tự tích hợp dự kiến ở application layer là:
+REQ1 tạo nền timing, feedback và protection. REQ2 dùng nền đó để chạy current
+loop FOC:
 
 ```text
-Giữ gate driver disabled
-→ tim1_pwm_init()
-→ adc_current_init()
-→ xác nhận hardware fault không active
-→ tim1_pwm_start()
+Ia/Ib/Ic + góc điện + Id/Iq reference
+→ Clarke/Park
+→ PI d/q
+→ Vd/Vq
+→ Inverse Park
+→ Valpha/Vbeta
+→ SVPWM
+→ DutyA/DutyB/DutyC
 ```
 
-Project chưa có `Core/main.c`, nên thứ tự trên được ghi như hợp đồng tích hợp,
-chưa có lời gọi thực tế trong application.
+MCU trực tiếp ghi duty vào TIM1, nhưng đại lượng thuật toán lựa chọn là vector
+điện áp. Ba duty phải thay đổi theo tương quan để inverter tạo đúng điện áp
+dây; tăng đồng đều cả ba duty có thể chỉ tạo common-mode và không đồng nghĩa
+mô-men tăng.
 
-## 6. Fact, project decision và assumption
+### B. Clarke/Park - thay đổi hệ tọa độ
 
-| Loại | Nội dung | Ý nghĩa khi đọc source |
-| --- | --- | --- |
-| Official source | STM32G474 có TIM1, ADC1/ADC2 và các register CMSIS đang dùng | Có thể tra RM0440/datasheet để kiểm tra bit/register |
-| Project decision | CMSIS direct register, 20 kHz Center-aligned PWM, dead-time 1.2 us, `AOE = 0` | Là lựa chọn của bài làm hiện tại |
-| Working assumption | TIM1/SYSCLK 170 MHz; ADC12 clock 42.5 MHz; sample time 12.5 cycles | Có nhãn `ASSUMPTION` trong source, phải kiểm tra lại khi có board |
-| Hardware dependency | GPIO pin, shunt/RC settling, comparator polarity, gate-driver logic, break latency | Không được suy ra chỉ từ C source |
+Khi không có zero-sequence, ba dòng thỏa `Ia + Ib + Ic = 0` nên chỉ có hai bậc
+tự do. Clarke biểu diễn chúng thành vector `alpha-beta`; Park quay hệ tọa độ đó
+theo góc điện rotor để thu được `Id/Iq`. Hai phép biến đổi không làm motor thay
+đổi, chúng chỉ đổi ngôn ngữ toán học dùng để quan sát cùng một vector dòng.
 
-Các điểm chưa có schematic không được xem là hardware fact. Ví dụ source đang giả
-định comparator fault active-high và dùng BKIN không filter; đây là cấu hình để
-phục vụ model phỏng vấn, không phải lời khẳng định về mạch thật.
+### C. PI - lựa chọn Vd/Vq
 
-## 7. Đọc source theo thứ tự nào?
+PI so sánh `Id/Iq` với reference và tạo yêu cầu `Vd/Vq`. Khi vector điện áp
+chạm giới hạn, prototype scale cả vector về vùng hợp lệ, dùng conditional
+integration và tracking để giảm integrator windup. Giá trị gain thực phải được
+suy ra từ `Rs`, `Ld`, `Lq` và bandwidth; constant hiện tại chỉ là assumption.
 
-1. Đọc `Drivers/Inc/tim1_pwm.h` để biết module hứa điều gì với caller.
-2. Đọc `Drivers/Src/tim1_pwm.c` theo các block: clock → time base → PWM →
-   dead-time → BKIN → TRGO2 → start/stop.
-3. Đọc `Drivers/Inc/adc_current.h`, đặc biệt phân biệt raw ADC sample với signed
-   current đã hiệu chỉnh.
-4. Đọc `Drivers/Src/adc_current.c`: clock/regulator/calibration → Injected
-   channel → trigger → readout.
-5. Cuối cùng đối chiếu từng block với RM0440 và datasheet STM32G474.
+### D. Inverse Park và SVPWM
 
-## 8. Ngoài phạm vi hiện tại
+Inverse Park đưa `Vd/Vq` về `Valpha/Vbeta`. SVPWM giới hạn vector trong vùng
+linear gần `Vbus / sqrt(3)`, tạo ba duty tương đối và tận dụng bus voltage cao
+hơn SPWM khoảng 15,5%. Prototype chưa triển khai over-modulation thực.
 
-- Không có FOC/SVPWM algorithm hoàn chỉnh.
-- Không có GPIO, PLL, startup, linker script hoặc `main.c`.
+### E. ISR và deadline 20 kHz
+
+Current loop chạy 20 kHz nên mỗi chu kỳ dài 50 us. Mục tiêu dưới 12 us chỉ được
+xác nhận bằng DWT hoặc scope trên target. Source dùng float32/FPU, CORDIC, không
+cấp phát động trong fast path và ghi nhận worst-case cycle; compile/link không
+phải timing evidence.
+
+## IV. Ranh giới chung của project
+
+### A. Official fact
+
+STM32G474 có TIM1, ADC1/ADC2 và các register CMSIS đang dùng. Những thông tin
+này phải đối chiếu với RM0440 và datasheet để kiểm tra bit, register và giới hạn
+phần cứng.
+
+### B. Project decision
+
+CMSIS direct register, Center-aligned PWM 20 kHz, dead-time 1,2 us và `AOE = 0`
+là lựa chọn của bài làm hiện tại. Chúng không mặc nhiên là cấu hình duy nhất có
+thể dùng cho một sản phẩm khác.
+
+### C. Working assumption
+
+TIM1/SYSCLK 170 MHz, ADC12 clock 42,5 MHz, sample time 12,5 cycles và các
+constant calibration minh họa đều phải giữ nhãn `ASSUMPTION` cho đến khi có
+evidence trên target.
+
+### D. Hardware dependency
+
+GPIO pin, shunt/RC settling, comparator polarity, gate-driver logic và Break
+latency không được suy ra chỉ từ C source. Ví dụ comparator fault active-high
+và BKIN không filter hiện chỉ là cấu hình phục vụ prototype.
+
+### E. Ngoài phạm vi hiện tại
+
+- Chưa có speed loop, position loop, field weakening hoặc MTPA.
+- Chưa có encoder/Hall driver và motor-parameter-based PI tuning.
 - Không đo oscilloscope, không đo ADC accuracy và không fault-inject BKIN.
 - Không chứng minh Break latency `<100 ns` trên hardware.
 
 Đây là giới hạn có chủ đích: source hiện tại là nền để giải thích tư duy
 firmware, không phải firmware production sẵn sàng lái inverter thật.
 
-## 9. Nguồn cần tra khi đi sâu hơn
+## V. Nguồn kỹ thuật
 
 - Official source: [RM0440 - STM32G4 reference manual](https://www.st.com/resource/en/reference_manual/dm00355726-stm32g4-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf).
 - Official source: [AN5310 - STM32G4 analog features guideline](https://www.st.com/resource/en/application_note/dm00607955-guideline-for-using-analog-features-of-stm32g4-series-versus-stm32f3-series-devices-stmicroelectronics.pdf).
