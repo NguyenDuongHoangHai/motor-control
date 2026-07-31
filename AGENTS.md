@@ -52,7 +52,19 @@ Mọi thông tin dùng cho thiết kế phải được phân loại:
 Ưu tiên `Official source`. Có thể dùng `Secondary source` nếu ghi rõ nguồn.
 Thông tin `Unverified` không được biến thành technical fact hoặc code.
 
-## 5. Rule và trạng thái hoàn thành
+## 5. Hard technical boundaries
+
+- C source và public header do project sở hữu chỉ nằm trong `Firmware/Src` và
+  `Firmware/Inc`. Không sửa `Firmware/Vendor` nếu chưa có phê duyệt riêng.
+- Truy cập peripheral qua CMSIS direct register; không tự thêm HAL, LL hoặc code
+  generator.
+- Control math không ghi trực tiếp TIM1/ADC register; peripheral driver không
+  sở hữu PI, SVPWM, Field Weakening hoặc sampling policy.
+- Hardware fact phải có `Official source`; nếu chưa đủ căn cứ phải giữ trạng
+  thái `Unverified` và map vào [`reference/open-items.md`](reference/open-items.md).
+- Build, host test hoặc source review không được dùng làm hardware evidence.
+
+## 6. Rule và trạng thái hoàn thành
 
 - Mọi thay đổi đối với bộ rule phải được giải thích và được người dùng phê duyệt
   trước.
@@ -60,4 +72,3 @@ Thông tin `Unverified` không được biến thành technical fact hoặc code
   trạng thái.
 - Với task tài liệu, AI được kết luận hoàn thành khi đáp ứng phạm vi đã duyệt.
 - Với task code hoặc phần cứng, người dùng là người xác nhận hoàn thành.
-

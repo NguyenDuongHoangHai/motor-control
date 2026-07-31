@@ -128,6 +128,7 @@ static void adc_current_enable_injected_conversion(ADC_TypeDef *adc)
 static void adc_current_arm_injected_conversion(ADC_TypeDef *adc,
                                                 uint32_t channel)
 {
+    /* REQ 1: TODO 6 - Arm Injected ADC từ TIM1_TRGO2 rising edge. */
     /*
      * JEXTSEL = TIM1_TRGO2 và JEXTEN = rising edge được ghi sau ADEN, trước JADSTART.
      * JADSTART chỉ arm Injected group; conversion thực sự đợi Bottom Peak hardware event.

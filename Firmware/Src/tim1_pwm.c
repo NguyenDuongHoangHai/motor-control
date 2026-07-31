@@ -87,6 +87,7 @@ static void tim1_pwm_enable_and_reset_peripheral(void)
 
 static void tim1_pwm_configure_time_base(void)
 {
+    /* REQ 1: TODO 1 - Cấu hình ARR cho Center-aligned PWM 20 kHz. */
     /*
      * Khối này tạo time base của Center-aligned PWM với CNT đi lên rồi đi xuống.
      * ARPE giữ ARR trong preload; CKD = 0 làm tDTS bằng tCK_INT cho dead-time.
@@ -100,6 +101,7 @@ static void tim1_pwm_configure_time_base(void)
 
 static void tim1_pwm_configure_power_pwm_channels(void)
 {
+    /* REQ 1: TODO 2 - Cấu hình PWM Mode 1 cho CH1, CH2 và CH3. */
     /*
      * Khối power PWM: CH1/CH2/CH3 dùng PWM Mode 1 theo yêu cầu REQ 1;
      * CH1N/CH2N/CH3N là các output Complementary được chèn dead-time bởi BDTR.
@@ -129,6 +131,7 @@ static void tim1_pwm_configure_power_pwm_channels(void)
 
 static void tim1_pwm_configure_bottom_peak_marker_channel(void)
 {
+    /* REQ 1: TODO 5 - Tạo OC4REF marker tại Bottom Peak. */
     /*
      * Khối sampling marker: CH4 dùng PWM Mode 2 với CCR4 = 0 và không xuất GPIO.
      * CH4 độc lập với CH1-CH3; mode của marker không thay đổi mode power PWM.
@@ -143,6 +146,7 @@ static void tim1_pwm_configure_bottom_peak_marker_channel(void)
 
 static void tim1_pwm_configure_dead_time(void)
 {
+    /* REQ 1: TODO 3 - Nạp Dead-time Generator vào BDTR. */
     /*
      * DTG[7:6] = 10 chọn vùng 2; DTG[5:0] = 38 nên DTG = 0xA6.
      * Công thức vùng này là (64 + 38) x 2 x tDTS = 204 timer ticks.
@@ -153,6 +157,7 @@ static void tim1_pwm_configure_dead_time(void)
 
 static void tim1_pwm_configure_break_input(void)
 {
+    /* REQ 1: TODO 4 - Cấu hình BKIN ngắt PWM bằng hardware. */
     /*
      * Điểm neo safe state: gate-driver input active-high nên LOW nghĩa là MOSFET OFF.
      * TIM1 đã reset với OISx/OISxN = 0; OSSI giữ các output ở idle LOW khi MOE = 0.
@@ -166,6 +171,7 @@ static void tim1_pwm_configure_break_input(void)
 
 static void tim1_pwm_configure_bottom_peak_trigger(void)
 {
+    /* REQ 1: TODO 5 - Route Bottom Peak marker sang TIM1_TRGO2. */
     /*
      * Project decision: CH4 chỉ làm marker nội bộ, không xuất ra GPIO.
      * Register chain theo RM0440: MMS2 route OC4REF sang TIM1_TRGO2, còn Injected ADC
@@ -277,19 +283,19 @@ uint16_t tim1_pwm_get_period_ticks(void)
 
 bool tim1_pwm_fault_is_active(void)
 {
-    return ((TIM1->SR & TIM_SR_BIF) != 0UL) || ((TIM1->BDTR & TIM_BDTR_MOE) == 0UL);
+    return (TIM1->SR & TIM_SR_BIF) != 0UL;
 }
 
-void tim1_pwm_start(void)
+bool tim1_pwm_start(void)
 {
     if (tim1_pwm_state != TIM1_PWM_STATE_STOPPED)
     {
-        return;
+        return false;
     }
 
-    if ((TIM1->SR & TIM_SR_BIF) != 0UL)
+    if (tim1_pwm_fault_is_active())
     {
-        return;
+        return false;
     }
 
     /*
@@ -302,7 +308,17 @@ void tim1_pwm_start(void)
     TIM1->CR1 |= TIM_CR1_CEN;
     TIM1->BDTR |= TIM_BDTR_MOE;
 
+    if (tim1_pwm_fault_is_active() ||
+        ((TIM1->CR1 & TIM_CR1_CEN) == 0UL) ||
+        ((TIM1->BDTR & TIM_BDTR_MOE) == 0UL))
+    {
+        TIM1->BDTR &= ~TIM_BDTR_MOE;
+        TIM1->CR1 &= ~TIM_CR1_CEN;
+        return false;
+    }
+
     tim1_pwm_state = TIM1_PWM_STATE_RUNNING;
+    return true;
 }
 
 void tim1_pwm_stop(void)

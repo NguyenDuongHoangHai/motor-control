@@ -1,7 +1,9 @@
 # Open Items
 
-Tài liệu này quản lý thông tin chưa đủ căn cứ để khóa hardware behavior. Các giá trị
-`ASSUMPTION` trong source phải được đối chiếu với mục tương ứng ở đây.
+Đây là source of truth duy nhất cho thông tin chưa đủ căn cứ để khóa hardware
+behavior. Tài liệu khác chỉ tham chiếu ID, không định nghĩa lại trạng thái hoặc
+điều kiện đóng. Các giá trị `ASSUMPTION` trong source phải được đối chiếu với
+mục tương ứng ở đây.
 
 | ID | Requirement | Loại | Nội dung | Ảnh hưởng | Mức độ | Source liên quan | Nguồn cần có | Điều kiện đóng |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -19,8 +21,13 @@ Tài liệu này quản lý thông tin chưa đủ căn cứ để khóa hardwar
 | MC-02 | REQ2 angle | Unknown | Encoder/Hall type, pole pairs, electrical-angle convention và zero offset | Park transform | BLOCKER cho spinning motor | `motor_control_app.c`, `foc_current_loop.c` | Sensor contract | Angle direction and zero verified |
 | MC-03 | REQ2 CORDIC | Unverified | Quy ước góc Q1.31 và thứ tự kết quả cosine/sine trên target | Park/Inverse Park | BLOCKER cho spinning motor | `foc_current_loop.c` | RM0440 + target reference test | So sánh CORDIC với vector tham chiếu ở các góc chuẩn |
 | SYS-01 | REQ2 SVPWM | Unknown | DC bus sensing scale và valid voltage range; `48 V` hiện chỉ là minh họa | Vmax/saturation | BLOCKER cho power stage | `foc_current_loop.c` | Vbus divider schematic | Voltage measurement calibrated |
+| FW-01 | REQ3 Field Weakening | Unknown | `Kp/Ki`, voltage margin, `Id_min` và `Imax` chưa có dữ liệu motor | Khả năng tạo `Id` âm, ổn định và giới hạn mô-men | BLOCKER cho enable REQ3 | `foc_current_loop.h/.c` | Motor datasheet/measurement + control-bandwidth decision | Cấu hình được suy ra, review và test trên target |
+| SYS-02 | REQ3 Vbus feedback | Hardware dependency | Field Weakening hiện dùng `dc_bus_voltage` trong model, chưa có ADC Vbus calibrated | Điểm kích hoạt voltage margin thay đổi theo nguồn thật | BLOCKER cho enable REQ3 | `foc_current_loop.c`, `motor_control_app.c` | Vbus divider schematic + calibration | Vbus runtime được đo và đối chiếu với đồng hồ chuẩn |
+| THERM-01 | REQ3 derating | Hardware dependency | Chưa có temperature sensor contract hoặc demagnetization limit của motor | Giới hạn `Id` âm và thời gian vận hành tốc độ cao | BLOCKER cho thermal claim | Chưa có source | Motor/gate temperature data + magnet limit | Derating curve được duyệt và test |
+| SAFE-01 | REQ3 high-speed fault | Hardware dependency | High-Z, Active Short Circuit và bus over-voltage path chưa được xác định | Bảo vệ MOSFET/tụ DC bus khi mất điều khiển tốc độ cao | BLOCKER cho ASC claim | Chưa có source | Power-stage schematic + gate-driver behavior + fault analysis | Safe-state strategy được duyệt và fault-inject |
 | TIME-01 | REQ1 BKIN | Hardware dependency | BKIN-to-output shutdown latency | Claim dưới 100 ns | BLOCKER cho claim | `tim1_pwm.c` | Oscilloscope measurement | Latency report recorded |
 | TIME-02 | REQ2 ISR | Hardware dependency | JEOS ISR worst-case time và sample-to-update latency | Claim dưới 12 us | BLOCKER cho claim | `motor_control_app.c`, `platform.c` | DWT + scope measurement | Worst-cycle evidence recorded |
+| TIME-03 | REQ3 execution | Hardware dependency | Field Weakening/current-circle làm tăng fast-path execution khi được enable | ISR deadline 20 kHz | BLOCKER cho timing claim REQ3 | `foc_current_loop.c`, `platform.c` | DWT measurement với REQ3 enabled | Worst-cycle vẫn nằm trong deadline được duyệt |
 
 ## Usage Rules
 

@@ -11,7 +11,7 @@ còn file này quy định project phải đo hoặc kiểm tra điều gì.
 | Compile C11 cho Cortex-M4F | Arm GNU Toolchain, `-Wall -Wextra -Werror` | Đã pass |
 | Link target STM32G474RET6 | ELF, startup CMSIS và linker script chính thức | Đã pass |
 | Binary layout | MAP file, vector table và kích thước Flash/SRAM | MAP/size đã sinh; cần review khi release |
-| Control math | Clarke/Park, PI anti-windup, SVPWM boundary và reconstruction | Host reference test đã pass |
+| Control math | Clarke/Park, PI anti-windup, SVPWM, reconstruction, Field Weakening và current circle | Host reference test đã pass |
 | Register ownership | FOC không ghi TIM1/ADC; driver không sở hữu control policy | Đã source-review; chưa phải hardware evidence |
 
 Canonical build:
@@ -40,19 +40,21 @@ compiler optimization hoặc ISR timing trên MCU.
 | BKIN shutdown | Cạnh PB12 tới PWM inactive | Chưa kiểm tra |
 | ADC settling/accuracy | Current source + scope/ADC capture | Chưa kiểm tra |
 | JEOS ISR dưới 12 us | DWT CYCCNT và scope GPIO marker | Chưa kiểm tra |
+| Field Weakening response | Voltage demand, `Id_ref`, `Iq_ref` và current-circle trace | Chưa cấu hình/chạy trên target |
+| REQ3 current/thermal limit | Motor current, temperature và demagnetization data | Chưa có hardware contract |
 
 ## 3. Boundary của kết luận
 
-Compile hoặc link pass chỉ chứng minh source phù hợp với compiler/linker đã dùng.
-Nó không chứng minh:
+Compile, link, host test và source review không đóng các open item cần schematic,
+datasheet hoặc measurement. Phạm vi claim bị chặn được định tuyến như sau:
 
-- Sáu PWM đúng polarity trên gate driver thật.
-- Dead-time và Bottom Peak marker đúng trên chân MCU.
-- Hai ADC channel đo đúng phase hoặc đã đủ settling time.
-- BKIN shutdown dưới 100 ns.
-- Current loop chạy dưới 12 us trong worst case.
-- PI gain ổn định với motor thật.
+| Nhóm claim | Open item chi phối |
+| --- | --- |
+| Clock, PWM waveform, dead-time và Break | `CLK-01`, `HW-01`, `HW-02`, `PWM-01`, `TIME-01` |
+| ADC channel, settling và sampling window | `HW-03`, `ADC-01`, `ADC-02`, `ADC-03`, `HW-04`, `PWR-01` |
+| FOC angle, PI, Vbus và ISR deadline | `MC-01`, `MC-02`, `MC-03`, `SYS-01`, `TIME-02` |
+| Field Weakening, thermal và high-speed safety | `FW-01`, `SYS-02`, `THERM-01`, `SAFE-01`, `TIME-03` |
 
-Các dependency cần schematic, datasheet hoặc measurement được quản lý trong
-`reference/open-items.md`. Task code chỉ được người dùng xác nhận hoàn thành sau
-khi review evidence tương ứng.
+Nội dung và điều kiện đóng của từng ID chỉ được cập nhật trong
+[`open-items.md`](../reference/open-items.md). Quyền xác nhận hoàn thành tuân
+theo [`verification.md`](../reference/verification.md).

@@ -4,11 +4,11 @@
 
 ### A. Bài toán inverter và motor ba pha
 
-Đây là source firmware mức thanh ghi cho một bài phỏng vấn Motor Control. Bối
-cảnh là inverter ba pha điều khiển động cơ xe điện; phần code hiện tại không
-chạy board thật. Mục tiêu là đọc được source và giải thích được **vì sao từng
-peripheral tồn tại**, thay vì chỉ điền register để có một skeleton nhìn giống
-firmware.
+Đây là firmware prototype mức thanh ghi cho inverter ba pha điều khiển động cơ.
+Tài liệu này chỉ giải thích **vì sao từng peripheral và khối control tồn tại**.
+Trạng thái implementation hiện hành nằm trong
+[`project-context.md`](../reference/project-context.md); source tree và API nằm
+trong [`firmware-architecture.md`](firmware-architecture.md).
 
 ### B. Quan hệ giữa MCU, inverter, motor và feedback
 
@@ -38,6 +38,9 @@ flowchart LR
 
 Sơ đồ trên chỉ mô tả quan hệ chức năng. Nó không thay cho schematic, pinout,
 gate-driver datasheet hoặc thông số motor.
+
+Các assumption và hardware dependency được tham chiếu bằng ID và chỉ được quản
+lý trong [`open-items.md`](../reference/open-items.md).
 
 ### C. Chuỗi tác động và phản hồi của hệ thống
 
@@ -73,7 +76,7 @@ một khoảng cả hai cùng OFF khi chuyển trạng thái, giảm rủi ro sh
 ### B. Center-aligned PWM và Bottom Peak
 
 TIM1 dùng Center-aligned PWM: `CNT` đếm từ `0` đến `ARR`, sau đó đếm ngược về
-`0`. Với working assumption `TIM1 = 170 MHz`, `PSC = 0`, `ARR = 4250`:
+`0`. Với clock model `TIM1 = 170 MHz`, `PSC = 0`, `ARR = 4250` (`CLK-01`):
 
 \[
 f_{PWM}=\frac{f_{TIM1}}{2\times(PSC+1)\times ARR}=20\,kHz
@@ -101,13 +104,13 @@ I_A+I_B+I_C=0
 \]
 
 Việc ước lượng cửa sổ low-side hiện là source-level policy dựa trên
-`1 - high_side_duty`. Đây là working assumption; thời điểm đo thực còn phụ
-thuộc dead-time, gate driver, blanking, op-amp settling và ADC acquisition.
+`1 - high_side_duty`. Quan hệ duty với conduction window và settling thực được
+quản lý bởi `HW-04` và `ADC-02`.
 
 Điều quan trọng: `JDR1` là **ADC code**, chưa phải ampere. Trước khi dùng cho
 FOC, raw sample phải được hiệu chỉnh offset và scale theo gain của mạch đo dòng.
 Các constant hiện tại chỉ minh họa cho prototype, không phải calibration của
-board thật.
+board thật (`ADC-02`).
 
 ```mermaid
 sequenceDiagram
@@ -132,7 +135,8 @@ fault sau đó, nhưng CPU không nằm trên đường shutdown chính.
 
 `AOE = 0` nghĩa là PWM không tự bật lại. Caller cần xử lý nguyên nhân fault,
 gọi `tim1_pwm_stop()` để clear cờ Break bằng software, rồi mới có thể gọi
-`tim1_pwm_start()` khi `BKIN` không còn active.
+`tim1_pwm_start()` khi `BKIN` không còn active. Polarity, safe state và latency
+thực được quản lý bởi `HW-01`, `HW-02` và `TIME-01`.
 
 ## III. REQ2 - Vòng điều khiển dòng FOC
 
@@ -168,59 +172,75 @@ theo góc điện rotor để thu được `Id/Iq`. Hai phép biến đổi khô
 
 PI so sánh `Id/Iq` với reference và tạo yêu cầu `Vd/Vq`. Khi vector điện áp
 chạm giới hạn, prototype scale cả vector về vùng hợp lệ, dùng conditional
-integration và tracking để giảm integrator windup. Giá trị gain thực phải được
-suy ra từ `Rs`, `Ld`, `Lq` và bandwidth; constant hiện tại chỉ là assumption.
+integration và tracking để giảm integrator windup. Giá trị gain thực phụ thuộc
+`Rs`, `Ld`, `Lq` và bandwidth (`MC-01`).
 
 ### D. Inverse Park và SVPWM
 
 Inverse Park đưa `Vd/Vq` về `Valpha/Vbeta`. SVPWM giới hạn vector trong vùng
 linear gần `Vbus / sqrt(3)`, tạo ba duty tương đối và tận dụng bus voltage cao
-hơn SPWM khoảng 15,5%. Prototype chưa triển khai over-modulation thực.
+hơn SPWM khoảng 15,5%. Over-modulation nằm ngoài mô hình SVPWM tuyến tính này.
 
 ### E. ISR và deadline 20 kHz
 
 Current loop chạy 20 kHz nên mỗi chu kỳ dài 50 us. Mục tiêu dưới 12 us chỉ được
-xác nhận bằng DWT hoặc scope trên target. Source dùng float32/FPU, CORDIC, không
-cấp phát động trong fast path và ghi nhận worst-case cycle; compile/link không
-phải timing evidence.
+xác nhận bằng DWT hoặc scope trên target (`TIME-02`); compile/link không phải
+timing evidence.
 
-## IV. Ranh giới chung của project
+## IV. REQ3 - Field Weakening và giới hạn dòng
 
-### A. Official fact
+### A. Vì sao cần Field Weakening
 
-STM32G474 có TIM1, ADC1/ADC2 và các register CMSIS đang dùng. Những thông tin
-này phải đối chiếu với RM0440 và datasheet để kiểm tra bit, register và giới hạn
-phần cứng.
+Khi tốc độ tăng, Back-EMF tiến gần giới hạn điện áp mà inverter có thể tạo.
+REQ3 dùng độ lớn điện áp yêu cầu của chu kỳ trước để xác định khi nào current
+loop đang tiến gần voltage margin:
 
-### B. Project decision
+```text
+Vd/Vq demand chu kỳ trước
+→ so sánh với voltage margin
+→ tạo Id adjustment âm
+→ giới hạn lại Iq theo tổng dòng cho phép
+→ đưa reference mới vào PI d/q
+```
 
-CMSIS direct register, Center-aligned PWM 20 kHz, dead-time 1,2 us và `AOE = 0`
-là lựa chọn của bài làm hiện tại. Chúng không mặc nhiên là cấu hình duy nhất có
-thể dùng cho một sản phẩm khác.
+Field Weakening không ghi PWM và không thay thế FOC. Nó chỉ điều chỉnh reference
+trước hai current PI đã có.
 
-### C. Working assumption
+### B. Current Circle
 
-TIM1/SYSCLK 170 MHz, ADC12 clock 42,5 MHz, sample time 12,5 cycles và các
-constant calibration minh họa đều phải giữ nhãn `ASSUMPTION` cho đến khi có
-evidence trên target.
+Khi `Id` âm tăng về độ lớn, phần dòng còn lại dành cho mô-men phải giảm để tổng
+dòng không vượt giới hạn:
 
-### D. Hardware dependency
+\[
+I_{q,max}=\sqrt{I_{max}^{2}-I_{d,ref}^{2}}
+\]
 
-GPIO pin, shunt/RC settling, comparator polarity, gate-driver logic và Break
-latency không được suy ra chỉ từ C source. Ví dụ comparator fault active-high
-và BKIN không filter hiện chỉ là cấu hình phục vụ prototype.
+Vì vậy Field Weakening và torque command không thể được giới hạn độc lập. Gain,
+voltage margin, `Id_min`, `Imax`, Vbus feedback và execution time được quản lý
+bởi `FW-01`, `SYS-02` và `TIME-03`. Mapping từ REQ3 sang function cụ thể nằm
+trong [`firmware-architecture.md`](firmware-architecture.md).
 
-### E. Ngoài phạm vi hiện tại
+### C. Các mở rộng liên quan
 
-- Chưa có speed loop, position loop, field weakening hoặc MTPA.
-- Chưa có encoder/Hall driver và motor-parameter-based PI tuning.
-- Không đo oscilloscope, không đo ADC accuracy và không fault-inject BKIN.
-- Không chứng minh Break latency `<100 ns` trên hardware.
+Over-modulation/Six-Step, thermal derating, demagnetization protection và Active
+Short Circuit là các phạm vi riêng. Dependency an toàn và nhiệt tương ứng được
+quản lý bởi `THERM-01` và `SAFE-01`; trạng thái feature hiện tại chỉ được cập
+nhật trong [`project-context.md`](../reference/project-context.md).
 
-Đây là giới hạn có chủ đích: source hiện tại là nền để giải thích tư duy
-firmware, không phải firmware production sẵn sàng lái inverter thật.
+## V. Cách đọc technical claim
 
-## V. Nguồn kỹ thuật
+| Loại thông tin | Nơi sở hữu |
+| --- | --- |
+| Project decision và current stage | [`project-context.md`](../reference/project-context.md) |
+| Unknown, Assumption, hardware dependency | [`open-items.md`](../reference/open-items.md) |
+| Build, test và hardware evidence | [`verification-plan.md`](verification-plan.md) |
+| Source tree, API và mapping requirement | [`firmware-architecture.md`](firmware-architecture.md) |
+
+Một giá trị xuất hiện trong công thức của tài liệu này không tự trở thành
+hardware fact. Claim chỉ được nâng mức khi source chính thức hoặc evidence thỏa
+điều kiện đóng của open item tương ứng.
+
+## VI. Nguồn kỹ thuật
 
 - Official source: [RM0440 - STM32G4 reference manual](https://www.st.com/resource/en/reference_manual/dm00355726-stm32g4-series-advanced-armbased-32bit-mcus-stmicroelectronics.pdf).
 - Official source: [AN5310 - STM32G4 analog features guideline](https://www.st.com/resource/en/application_note/dm00607955-guideline-for-using-analog-features-of-stm32g4-series-versus-stm32f3-series-devices-stmicroelectronics.pdf).

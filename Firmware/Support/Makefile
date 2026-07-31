@@ -16,7 +16,8 @@ INCLUDES := -I$(FIRMWARE_DIR)/Inc \
             -I$(VENDOR_DIR)/CMSIS/Core/ARM/CMSIS_5/CMSIS/Core/Include
 
 CFLAGS := -std=c11 -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard \
-          -DSTM32G474xx -Wall -Wextra -Werror -ffunction-sections -fdata-sections -Og -g3
+          -DSTM32G474xx -Wall -Wextra -Werror -ffunction-sections -fdata-sections \
+          -fno-math-errno -Og -g3
 LDFLAGS := -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard \
            -T$(LINKER_SCRIPT) -Wl,--gc-sections,-Map,$(TARGET).map --specs=nano.specs --specs=nosys.specs
 

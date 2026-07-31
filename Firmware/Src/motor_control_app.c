@@ -36,6 +36,7 @@ static current_sampling_plan_t motor_control_active_sampling_plan;
 static volatile float motor_control_electrical_angle_radians;
 static bool motor_control_is_initialized;
 static bool motor_control_is_running;
+static bool motor_control_fault_requires_acknowledge;
 
 static float current_sampling_estimate_low_side_window(float high_side_duty)
 {
@@ -235,25 +236,72 @@ void motor_control_app_init(void)
     motor_control_electrical_angle_radians = 0.0f;
     motor_control_is_initialized = motor_control_active_sampling_plan.valid;
     motor_control_is_running = false;
+    motor_control_fault_requires_acknowledge = false;
 }
 
 bool motor_control_app_start(void)
 {
-    if (!motor_control_is_initialized || tim1_pwm_fault_is_active())
+    if (!motor_control_is_initialized ||
+        motor_control_fault_requires_acknowledge)
     {
         return false;
     }
 
-    tim1_pwm_start();
-    motor_control_is_running = !tim1_pwm_fault_is_active();
+    if (motor_control_is_running)
+    {
+        if (tim1_pwm_fault_is_active())
+        {
+            motor_control_fault_requires_acknowledge = true;
+            return false;
+        }
+        return true;
+    }
+
+    if (tim1_pwm_fault_is_active())
+    {
+        motor_control_fault_requires_acknowledge = true;
+        return false;
+    }
+
+    motor_control_is_running = tim1_pwm_start();
+    if (!motor_control_is_running && tim1_pwm_fault_is_active())
+    {
+        motor_control_fault_requires_acknowledge = true;
+    }
 
     return motor_control_is_running;
+}
+
+bool motor_control_app_acknowledge_fault(void)
+{
+    if (!motor_control_is_initialized ||
+        motor_control_is_running ||
+        !motor_control_fault_requires_acknowledge)
+    {
+        return false;
+    }
+
+    /*
+     * Acknowledge chỉ xóa Break đã latched khi application đang stopped.
+     * Nếu fault source vẫn còn active, hardware sẽ set BIF lại và hàm trả false.
+     * Caller vẫn phải gọi motor_control_app_start() riêng; AOE = 0 không cho phép
+     * thao tác acknowledge tự restart PWM.
+     */
+    tim1_pwm_stop();
+    if (tim1_pwm_fault_is_active())
+    {
+        return false;
+    }
+
+    motor_control_fault_requires_acknowledge = false;
+    return true;
 }
 
 void motor_control_app_process(void)
 {
     if (motor_control_is_running && tim1_pwm_fault_is_active())
     {
+        motor_control_fault_requires_acknowledge = true;
         tim1_pwm_stop();
         foc_current_loop_reset(&motor_control_current_loop);
         motor_control_is_running = false;
@@ -285,6 +333,7 @@ void motor_control_app_adc_jeos_irq(void)
         foc_current_loop_run(&motor_control_current_loop, &sample,
                              motor_control_electrical_angle_radians, &duty_cycle))
     {
+        /* REQ 2: TODO 2 - Nạp ba duty vào TIM1 qua driver boundary. */
         (void)tim1_pwm_set_duty_cycle(&duty_cycle);
         next_sampling_plan = current_sampling_select_plan(&duty_cycle,
                                                            &motor_control_sampling_configuration);

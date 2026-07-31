@@ -37,14 +37,17 @@ bool tim1_pwm_set_compare_ticks(
 bool tim1_pwm_set_duty_cycle(const motor_control_duty_cycle_t *duty_cycle);
 
 uint16_t tim1_pwm_get_period_ticks(void);
+
+/* BIF phản ánh Break hardware; MOE = 0 có thể chỉ là trạng thái stopped bình thường. */
 bool tim1_pwm_fault_is_active(void);
 
 /*
  * Bật counter trước, sau đó mới bật MOE để sáu Complementary PWM xuất ra cuối.
  * Hàm chỉ chạy khi BKIN không còn latched; fault source phải được xử lý bên ngoài.
  * Gate driver vẫn là external dependency, không được điều khiển trong module này.
+ * Trả về true khi CEN và MOE đã bật mà BIF vẫn không active.
  */
-void tim1_pwm_start(void);
+bool tim1_pwm_start(void);
 
 /*
  * Tắt MOE trước CEN và xóa cờ Break đã latched bằng software.

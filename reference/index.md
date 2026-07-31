@@ -1,88 +1,54 @@
 # Reference Index
 
-Thư mục `reference/` chứa rule và context phục vụ AI-assisted development.
-Phần giải thích kỹ thuật tổng quan được đặt trong `docs/project-overview.md`;
-implementation do project sở hữu nằm trong `Firmware/Inc` và `Firmware/Src`;
-`Firmware/Vendor/CMSIS` chỉ chứa dependency chính thức của ARM/ST.
+File này chỉ làm nhiệm vụ định tuyến. Technical fact, trạng thái và rule phải
+được cập nhật trong tài liệu sở hữu tương ứng, không định nghĩa lại tại đây.
 
-## Documents
+## 1. Tài liệu và ownership
 
-| File | Nội dung | Khi cần đọc |
-| --- | --- | --- |
-| [`project-context.md`](project-context.md) | Mục tiêu, phạm vi và trạng thái project | Mọi task |
-| [`coding-style.md`](coding-style.md) | Rule viết C, tổ chức source, naming và comment | Task tạo hoặc sửa code |
-| [`development-workflow.md`](development-workflow.md) | Quy trình hỏi, phê duyệt và thực hiện | Mọi task có thay đổi file |
-| [`verification.md`](verification.md) | Evidence và quyền xác nhận hoàn thành | Trước khi báo cáo kết quả |
-| [`../docs/project-overview.md`](../docs/project-overview.md) | Bài toán vật lý, mental model REQ1/REQ2 và giới hạn kỹ thuật | Khi cần hiểu project trước khi đọc source |
-| [`open-items.md`](open-items.md) | Unknown, assumption và hardware dependency còn mở | Khi thiết kế hoặc review source có ràng buộc hardware |
-| [`../docs/firmware-architecture.md`](../docs/firmware-architecture.md) | Source tree, boundary, runtime flow và public API | Khi đọc, review hoặc mở rộng source |
-| [`../docs/verification-plan.md`](../docs/verification-plan.md) | Evidence phần mềm, hardware checklist và giới hạn kết luận | Trước khi báo cáo verification |
+| File | Ownership |
+| --- | --- |
+| [`project-context.md`](project-context.md) | Trạng thái hiện tại và project decision cấp cao |
+| [`../docs/project-overview.md`](../docs/project-overview.md) | Nguyên lý vật lý và mental model REQ1-REQ3 |
+| [`../docs/firmware-architecture.md`](../docs/firmware-architecture.md) | Source tree, module boundary, runtime flow và public API |
+| [`open-items.md`](open-items.md) | Source of truth cho Unknown, Assumption và hardware dependency |
+| [`../docs/verification-plan.md`](../docs/verification-plan.md) | Kế hoạch kiểm chứng và trạng thái evidence kỹ thuật |
+| [`development-workflow.md`](development-workflow.md) | Quy trình phân tích, approval và thay đổi file |
+| [`coding-style.md`](coding-style.md) | Rule viết C, naming, comment và source organization |
+| [`verification.md`](verification.md) | Rule báo cáo evidence và quyền xác nhận hoàn thành |
 
-## Reading Order
+Implementation do project sở hữu nằm trong `Firmware/Inc` và `Firmware/Src`.
+`Firmware/Vendor` chỉ chứa dependency chính thức và không phải nơi sửa behavior.
 
-### Analysis or Discussion Task
+## 2. Reading order chung
 
-1. `AGENTS.md`
-2. `reference/index.md`
-3. `reference/project-context.md`
+Mọi task bắt đầu theo thứ tự:
 
-### Documentation Task
+1. `AGENTS.md`.
+2. `reference/index.md`.
+3. `reference/project-context.md`.
+4. Các tài liệu bổ sung trong bảng task routing.
 
-1. Các file của task phân tích.
-2. `reference/development-workflow.md`
-3. `reference/verification.md`
+Task có thay đổi file phải đọc `development-workflow.md`. Task sửa code phải đọc
+thêm `coding-style.md`. Trước khi báo cáo kết quả phải đọc `verification.md`.
 
-### Code Task
+## 3. Task routing
 
-1. Các file của task tạo tài liệu.
-2. `reference/coding-style.md`
-3. Tài liệu kỹ thuật liên quan sau khi chúng được tạo và thêm vào index.
+| Task | Đọc thêm |
+| --- | --- |
+| Phân tích hoặc thảo luận | File trực tiếp liên quan đến câu hỏi |
+| Tài liệu | Tài liệu đang sửa và file sở hữu technical fact được tham chiếu |
+| REQ1 - PWM, ADC, BKIN | `project-overview.md` phần II; `firmware-architecture.md`; nhóm `CLK`, `HW`, `PWM`, `ADC`, `PWR`, `TIME` trong `open-items.md`; source peripheral liên quan |
+| REQ2 - FOC, PI, SVPWM | `project-overview.md` phần III; `firmware-architecture.md`; nhóm `MC`, `SYS`, `TIME` trong `open-items.md`; `foc_current_loop` và `motor_control_app` |
+| REQ3 - Field Weakening | `project-overview.md` phần IV; `firmware-architecture.md`; nhóm `FW`, `SYS`, `THERM`, `SAFE`, `TIME` trong `open-items.md`; `foc_current_loop` |
+| Integration | `firmware-architecture.md`; `motor_control_app`, `adc_current`, `tim1_pwm`; các mục `ADC-02`, `ADC-03`, `HW-04`, `PWR-01`, `TIME-02` |
+| Verification | `verification.md`; `verification-plan.md`; `open-items.md`; evidence đúng với claim đang xét |
 
-### REQ1 Task - PWM, ADC and BKIN Peripherals
+Register, bit field và hardware sequence phải được đối chiếu official
+documentation tương ứng. Thông số motor hoặc power stage chỉ được khóa khi có
+datasheet, schematic hoặc measurement phù hợp.
 
-1. `AGENTS.md`
-2. `reference/index.md`
-3. `reference/project-context.md`
-4. Phần II trong `docs/project-overview.md`.
-5. `docs/firmware-architecture.md`.
-6. `reference/open-items.md`.
-7. Header/source của `tim1_pwm`, `adc_current` hoặc `platform` theo phạm vi.
-8. RM0440 và STM32G474 datasheet cho register đang review.
-9. `reference/coding-style.md` và `reference/verification.md` nếu thay đổi code.
+## 4. Extension rules
 
-### REQ2 Task - FOC, PI and SVPWM
-
-1. `AGENTS.md`
-2. `reference/index.md`
-3. `reference/project-context.md`
-4. Phần III trong `docs/project-overview.md`.
-5. `docs/firmware-architecture.md`.
-6. `reference/open-items.md`, đặc biệt nhóm `MC`, `SYS` và `TIME`.
-7. Header/source của `foc_current_loop`.
-8. RM0440 cho CORDIC và official motor/control source nếu cần technical fact.
-9. `reference/coding-style.md` và `reference/verification.md` nếu thay đổi code.
-
-### Integration Task - JEOS ISR, Sampling and PWM Update
-
-1. Các tài liệu của task REQ1 và REQ2.
-2. `motor_control_app.h/.c`.
-3. `adc_current.h/.c` và `tim1_pwm.h/.c`.
-4. Các mục `ADC-02`, `ADC-03`, `HW-04`, `PWR-01` và `TIME-02` trong
-   `reference/open-items.md`.
-5. `docs/verification-plan.md`.
-
-### Verification Task
-
-1. `AGENTS.md`
-2. `reference/index.md`
-3. `reference/project-context.md`
-4. `reference/verification.md`.
-5. `docs/verification-plan.md`.
-6. `reference/open-items.md`.
-7. Build output, host test hoặc hardware evidence đúng với claim đang review.
-
-## Extension Rules
-
-Chỉ thêm tài liệu mới khi project thực sự cần. Mỗi file mới phải có mục đích rõ
-ràng và được thêm vào index này. Không sao chép cấu trúc lớn của Nothan-OS vào
-project thử nghiệm.
+Chỉ thêm tài liệu khi chưa có file nào sở hữu nội dung đó. Mỗi file mới phải có
+mục đích rõ ràng và được thêm vào bảng ownership. Nothan-OS chỉ là mẫu tổ chức;
+không sao chép kiến trúc hoặc technical fact của Nothan-OS vào project này.

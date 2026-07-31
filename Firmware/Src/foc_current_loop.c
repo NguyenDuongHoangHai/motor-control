@@ -1,5 +1,6 @@
 #include "foc_current_loop.h"
 
+#include <math.h>
 #include <stddef.h>
 
 #include "stm32g474xx.h"
@@ -46,24 +47,6 @@ static float foc_clamp(float value, float minimum, float maximum)
         return maximum;
     }
     return value;
-}
-
-static float foc_square_root(float value)
-{
-    float estimate;
-    uint32_t iteration;
-
-    if (value <= 0.0f)
-    {
-        return 0.0f;
-    }
-
-    estimate = value;
-    for (iteration = 0UL; iteration < 6UL; iteration++)
-    {
-        estimate = 0.5f * (estimate + (value / estimate));
-    }
-    return estimate;
 }
 
 static void foc_current_pi_init(foc_current_pi_t *controller,
@@ -153,6 +136,7 @@ static bool foc_sin_cos(float electrical_angle_radians,
 static foc_alpha_beta_t foc_clarke_transform(
     const motor_control_phase_current_t *currents)
 {
+    /* REQ 2: TODO 3 - Biến đổi Clarke từ dòng ba pha sang alpha-beta. */
     foc_alpha_beta_t result;
 
     result.alpha = currents->phase_a;
@@ -165,6 +149,7 @@ static foc_dq_t foc_park_transform(foc_alpha_beta_t alpha_beta,
                                    float sin_theta,
                                    float cos_theta)
 {
+    /* REQ 2: TODO 3 - Biến đổi Park từ alpha-beta sang d-q. */
     foc_dq_t result;
 
     result.d = (alpha_beta.alpha * cos_theta) + (alpha_beta.beta * sin_theta);
@@ -185,6 +170,7 @@ static foc_alpha_beta_t foc_inverse_park_transform(foc_dq_t dq,
 
 static uint8_t foc_svpwm_determine_sector(foc_alpha_beta_t voltage)
 {
+    /* REQ 2: TODO 4 - Xác định sector SVPWM. */
     float x = voltage.beta;
     float y = (FOC_SQRT_3_OVER_2 * voltage.alpha) - (0.5f * voltage.beta);
     float z = (-FOC_SQRT_3_OVER_2 * voltage.alpha) - (0.5f * voltage.beta);
@@ -217,6 +203,7 @@ static bool foc_svpwm_generate(foc_alpha_beta_t voltage_alpha_beta,
                                motor_control_duty_cycle_t *duty_cycle,
                                foc_svpwm_status_t *status)
 {
+    /* REQ 2: TODO 4 - Tính T1, T2, T0 và duty ba pha. */
     float voltage_magnitude;
     float voltage_limit;
     float scale = 1.0f;
@@ -238,7 +225,7 @@ static bool foc_svpwm_generate(foc_alpha_beta_t voltage_alpha_beta,
     }
 
     voltage_limit = dc_bus_voltage * FOC_INVERSE_SQRT_3;
-    voltage_magnitude = foc_square_root(
+    voltage_magnitude = sqrtf(
         (voltage_alpha_beta.alpha * voltage_alpha_beta.alpha) +
         (voltage_alpha_beta.beta * voltage_alpha_beta.beta));
     status->saturated = voltage_magnitude > voltage_limit;
@@ -296,6 +283,108 @@ static bool foc_svpwm_generate(foc_alpha_beta_t voltage_alpha_beta,
     return true;
 }
 
+static void foc_field_weakening_reset(foc_field_weakening_t *controller,
+                                      float id_reference,
+                                      float iq_reference)
+{
+    controller->integrator = 0.0f;
+    controller->previous_requested_voltage_magnitude = 0.0f;
+    controller->id_adjustment = 0.0f;
+    controller->limited_id_reference = id_reference;
+    controller->limited_iq_reference = iq_reference;
+}
+
+static void foc_field_weakening_step(foc_current_loop_t *loop,
+                                     float *limited_id_reference,
+                                     float *limited_iq_reference)
+{
+    foc_field_weakening_t *controller = &loop->field_weakening;
+    float voltage_limit;
+    float voltage_margin;
+    float voltage_error;
+    float integrator_delta;
+    float candidate_integrator;
+    float base_id_reference;
+    float minimum_id_adjustment;
+    float unsaturated_id_adjustment;
+    float id_adjustment;
+    float current_limit_squared;
+    float id_reference_squared;
+    float current_margin_squared;
+    float iq_limit;
+
+    *limited_id_reference = loop->id_reference;
+    *limited_iq_reference = loop->iq_reference;
+    if (!controller->enabled)
+    {
+        controller->limited_id_reference = *limited_id_reference;
+        controller->limited_iq_reference = *limited_iq_reference;
+        return;
+    }
+
+    voltage_limit = loop->dc_bus_voltage * FOC_INVERSE_SQRT_3;
+    voltage_margin =
+        voltage_limit * controller->configuration.voltage_margin_ratio;
+
+    /* REQ 3: TODO 1 - Tính sai lệch điện áp so với voltage margin. */
+    voltage_error =
+        controller->previous_requested_voltage_magnitude - voltage_margin;
+
+    /* REQ 3: TODO 2 - Tạo Id âm và taper về 0 khi hết bão hòa điện áp. */
+    base_id_reference = foc_clamp(
+        loop->id_reference,
+        controller->configuration.minimum_id_reference,
+        controller->configuration.maximum_current);
+    minimum_id_adjustment =
+        controller->configuration.minimum_id_reference - base_id_reference;
+    controller->integrator = foc_clamp(
+        controller->integrator,
+        minimum_id_adjustment,
+        0.0f);
+    integrator_delta =
+        -controller->configuration.integral_gain *
+        loop->d_axis.sample_period_seconds * voltage_error;
+    candidate_integrator = controller->integrator + integrator_delta;
+    unsaturated_id_adjustment =
+        (-controller->configuration.proportional_gain * voltage_error) +
+        candidate_integrator;
+    id_adjustment = foc_clamp(
+        unsaturated_id_adjustment,
+        minimum_id_adjustment,
+        0.0f);
+    /*
+     * Chặn tích lũy âm khi Id adjustment đã chạm giới hạn dưới.
+     * Delta dương luôn được phép vì nó đưa integrator âm trở lại 0.
+     */
+    if ((unsaturated_id_adjustment >= minimum_id_adjustment) ||
+        (integrator_delta > 0.0f))
+    {
+        controller->integrator = foc_clamp(
+            candidate_integrator,
+            minimum_id_adjustment,
+            0.0f);
+    }
+
+    controller->id_adjustment = id_adjustment;
+    *limited_id_reference = base_id_reference + id_adjustment;
+
+    /* REQ 3: TODO 3 - Giới hạn Iq theo vòng tròn dòng điện. */
+    current_limit_squared =
+        controller->configuration.maximum_current *
+        controller->configuration.maximum_current;
+    id_reference_squared =
+        *limited_id_reference * *limited_id_reference;
+    current_margin_squared = foc_clamp(
+        current_limit_squared - id_reference_squared,
+        0.0f,
+        current_limit_squared);
+    iq_limit = sqrtf(current_margin_squared);
+    *limited_iq_reference = foc_clamp(loop->iq_reference, -iq_limit, iq_limit);
+
+    controller->limited_id_reference = *limited_id_reference;
+    controller->limited_iq_reference = *limited_iq_reference;
+}
+
 void foc_current_loop_init(foc_current_loop_t *loop)
 {
     float voltage_limit;
@@ -318,6 +407,15 @@ void foc_current_loop_init(foc_current_loop_t *loop)
                         -voltage_limit, voltage_limit);
     loop->id_reference = 0.0f;
     loop->iq_reference = 0.0f;
+    loop->field_weakening.configuration.proportional_gain = 0.0f;
+    loop->field_weakening.configuration.integral_gain = 0.0f;
+    loop->field_weakening.configuration.voltage_margin_ratio = 0.0f;
+    loop->field_weakening.configuration.minimum_id_reference = 0.0f;
+    loop->field_weakening.configuration.maximum_current = 0.0f;
+    loop->field_weakening.enabled = false;
+    foc_field_weakening_reset(&loop->field_weakening,
+                              loop->id_reference,
+                              loop->iq_reference);
     loop->current_loop_count = 0UL;
     loop->invalid_sample_count = 0UL;
     loop->last_algorithm_cycles = 0UL;
@@ -330,6 +428,9 @@ void foc_current_loop_reset(foc_current_loop_t *loop)
     {
         loop->d_axis.integrator = 0.0f;
         loop->q_axis.integrator = 0.0f;
+        foc_field_weakening_reset(&loop->field_weakening,
+                                  loop->id_reference,
+                                  loop->iq_reference);
     }
 }
 
@@ -342,6 +443,36 @@ void foc_current_loop_set_current_reference(foc_current_loop_t *loop,
         loop->id_reference = id_reference;
         loop->iq_reference = iq_reference;
     }
+}
+
+bool foc_current_loop_configure_field_weakening(
+    foc_current_loop_t *loop,
+    const foc_field_weakening_configuration_t *configuration)
+{
+    if ((loop == NULL) || (configuration == NULL) ||
+        !isfinite(configuration->proportional_gain) ||
+        !isfinite(configuration->integral_gain) ||
+        !isfinite(configuration->voltage_margin_ratio) ||
+        !isfinite(configuration->minimum_id_reference) ||
+        !isfinite(configuration->maximum_current) ||
+        (configuration->proportional_gain < 0.0f) ||
+        (configuration->integral_gain < 0.0f) ||
+        (configuration->voltage_margin_ratio <= 0.0f) ||
+        (configuration->voltage_margin_ratio > 1.0f) ||
+        (configuration->minimum_id_reference > 0.0f) ||
+        (configuration->maximum_current <= 0.0f) ||
+        (configuration->minimum_id_reference <
+         -configuration->maximum_current))
+    {
+        return false;
+    }
+
+    loop->field_weakening.configuration = *configuration;
+    loop->field_weakening.enabled = true;
+    foc_field_weakening_reset(&loop->field_weakening,
+                              loop->id_reference,
+                              loop->iq_reference);
+    return true;
 }
 
 bool foc_current_loop_run(foc_current_loop_t *loop,
@@ -357,6 +488,8 @@ bool foc_current_loop_run(foc_current_loop_t *loop,
     float requested_q;
     float applied_d;
     float applied_q;
+    float limited_id_reference;
+    float limited_iq_reference;
     float scale = 1.0f;
     foc_alpha_beta_t current_alpha_beta;
     foc_alpha_beta_t voltage_alpha_beta;
@@ -380,14 +513,21 @@ bool foc_current_loop_run(foc_current_loop_t *loop,
 
     current_alpha_beta = foc_clarke_transform(&sample->currents);
     current_dq = foc_park_transform(current_alpha_beta, sin_theta, cos_theta);
+    foc_field_weakening_step(loop,
+                             &limited_id_reference,
+                             &limited_iq_reference);
+
+    /* REQ 2: TODO 1 - Chạy hai PI current controller cho trục d và q. */
     requested_d = foc_current_pi_step(&loop->d_axis,
-                                      loop->id_reference - current_dq.d);
+                                      limited_id_reference - current_dq.d);
     requested_q = foc_current_pi_step(&loop->q_axis,
-                                      loop->iq_reference - current_dq.q);
+                                      limited_iq_reference - current_dq.q);
 
     voltage_limit = loop->dc_bus_voltage * FOC_INVERSE_SQRT_3;
-    voltage_magnitude = foc_square_root((requested_d * requested_d) +
-                                        (requested_q * requested_q));
+    voltage_magnitude = sqrtf((requested_d * requested_d) +
+                              (requested_q * requested_q));
+    loop->field_weakening.previous_requested_voltage_magnitude =
+        voltage_magnitude;
     if (voltage_magnitude > voltage_limit)
     {
         scale = voltage_limit / voltage_magnitude;
@@ -401,6 +541,8 @@ bool foc_current_loop_run(foc_current_loop_t *loop,
     voltage_dq.q = applied_q;
     voltage_alpha_beta = foc_inverse_park_transform(
         voltage_dq, sin_theta, cos_theta);
+
+    /* REQ 2: TODO 2 - Chạy SVPWM để tạo DutyA, DutyB và DutyC. */
     if (!foc_svpwm_generate(voltage_alpha_beta,
                             loop->dc_bus_voltage,
                             loop->pwm_period_seconds,
